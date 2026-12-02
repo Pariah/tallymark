@@ -21,15 +21,15 @@ local M = TM:NewModule("character", {
 local REST_PER_8H = 0.05 -- rested XP gained per 8 hours in an inn, as a share of a level (a quarter of it outside)
 local REST_CAP = 1.5
 
--- Well Rested, a Legacy talent (up to 5 ranks): each rank makes rested XP build 4% faster and raises the cap.
--- The cap is read as additive (150% + 4 points a rank, 170% at 5/5). If it turns out to be multiplicative
--- (150% x 1.2 = 180%), change RestCap to REST_CAP * (1 + rank * WELL_RESTED_STEP).
+-- Well Rested, a Legacy talent (up to 5 ranks): each rank makes rested XP build 4% faster and raises the
+-- cap by 4% of itself (150% x 1.2 = 180% at 5/5).
 local WELL_RESTED_SPELL = 1225478
 local WELL_RESTED_STEP = 0.04
 local LEGACY_TREES = { 1187, 1188, 1189 } -- Professions, Adventure, Progression (Constants.LegacyConsts)
 
 local function RestRate(rank) return REST_PER_8H * (1 + (rank or 0) * WELL_RESTED_STEP) end
-local function RestCap(rank) return REST_CAP + (rank or 0) * WELL_RESTED_STEP end
+-- Whole percents keep the cap exact: REST_CAP * 1.12 lands just above 1.68, and a capped rank 3 would never read as full.
+local function RestCap(rank) return REST_CAP * (100 + (rank or 0) * WELL_RESTED_STEP * 100) / 100 end
 
 local function LegacyTrees()
     local c = Constants and Constants.LegacyConsts
