@@ -9,7 +9,7 @@ local M = TM:NewModule("character", {
     order = 10,
     defaults = {
         rows = {
-            level = true, gold = true, rested = true, ilvl = false, zone = false, hearth = true,
+            level = true, gold = true, rested = true, restedFull = false, ilvl = false, zone = false, hearth = true,
             played = true, playedLevel = false, lastSeen = true,
         },
         totalGold = true,
@@ -174,6 +174,16 @@ local function RestedShare(d)
     return math.min(share, RestCap(d.wellRested))
 end
 
+-- Seconds until rested XP hits the cap at the rate it was last building (inn or outside), 0 when already full.
+local function RestedFullIn(d)
+    local share = RestedShare(d)
+    if not share then return nil end
+    local missing = RestCap(d.wellRested) - share
+    if missing <= 0 then return 0 end
+    local perSecond = RestRate(d.wellRested) * (d.resting and 1 or 0.25) / 28800
+    return missing / perSecond
+end
+
 -- Played seconds (total, this level). The character being played keeps counting from the last answer.
 local function Played(d, current)
     if not (d and d.played) then return nil end
@@ -229,6 +239,18 @@ local ROWS = {
                         math.floor(d.wellRested * WELL_RESTED_STEP * 100 + 0.5)), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
                 end
                 tt:AddLine(d.resting and "Logged out resting." or "Logged out outside an inn (rests at a quarter rate).", 0.7, 0.7, 0.7, true)
+            end
+        end,
+    },
+    {
+        key = "restedFull", label = "Rested full in",
+        cell = function(_, d)
+            local sec = d and RestedFullIn(d)
+            if not sec then return nil end
+            if sec <= 0 then return TM.Paint("full", TM.C.good) end
+            return TM.Duration(sec), function(tt)
+                tt:AddDoubleLine("Rested full", date("%A %d %B, %H:%M", time() + sec), 1, 1, 1, 1, 1, 1)
+                tt:AddLine(d.resting and "At the inn rate." or "Outside an inn: a quarter rate. An inn is four times faster.", 0.7, 0.7, 0.7, true)
             end
         end,
     },
@@ -327,9 +349,11 @@ function M:BuildOptions(W, parent, y, O)
     y = O.Header(W, parent, y, "ROWS")
     y = O.Pair(W, parent, y, R.Toggle("level", "Level"), R.Toggle("gold", "Gold"))
     y = O.Pair(W, parent, y, R.Toggle("rested", "Rested XP", { tooltip = "Keeps counting while a character is offline: full rate if they logged out in an inn, a quarter outside." }),
-        R.Toggle("ilvl", "Item level"))
-    y = O.Pair(W, parent, y, R.Toggle("zone", "Location", { tooltip = "Where the character logged out." }),
-        R.Toggle("hearth", "Hearthstone", { tooltip = "Where the character's hearthstone is set." }))
+        R.Toggle("restedFull", "Time to full rested", { tooltip = "How long until rested XP reaches its cap, at the rate it is building now." }))
+    y = O.Pair(W, parent, y, R.Toggle("ilvl", "Item level"),
+        R.Toggle("zone", "Location", { tooltip = "Where the character logged out." }))
+    y = O.Pair(W, parent, y, R.Toggle("hearth", "Hearthstone", { tooltip = "Where the character's hearthstone is set." }),
+        R.Toggle("lastSeen", "Last played"))
     -- A played row turned on mid-session asks the server once, so it fills in without a relog.
     local function AskPlayed()
         TM.board:ApplySettings()
@@ -337,7 +361,6 @@ function M:BuildOptions(W, parent, y, O)
     end
     local RP = O.Rows(self.db.rows, AskPlayed)
     y = O.Pair(W, parent, y, RP.Toggle("played", "Played time"), RP.Toggle("playedLevel", "Played this level"))
-    y = O.Pair(W, parent, y, R.Toggle("lastSeen", "Last played"))
     local G = O.Rows(self.db)
     local GP = O.Rows(self.db, AskPlayed)
     y = O.Header(W, parent, y, "TITLE BAR")
