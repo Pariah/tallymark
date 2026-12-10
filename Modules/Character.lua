@@ -247,7 +247,7 @@ local ROWS = {
         cell = function(_, d)
             local sec = d and RestedFullIn(d)
             if not sec then return nil end
-            if sec <= 0 then return TM.Paint("full", TM.C.good) end
+            if sec <= 0 then return TM.Paint("-", TM.C.dim) end
             return TM.Duration(sec), function(tt)
                 tt:AddDoubleLine("Rested full", date("%A %d %B, %H:%M", time() + sec), 1, 1, 1, 1, 1, 1)
                 tt:AddLine(d.resting and "At the inn rate." or "Outside an inn: a quarter rate. An inn is four times faster.", 0.7, 0.7, 0.7, true)
