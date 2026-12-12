@@ -34,6 +34,10 @@ local function Knows(spellID)
     return IsSpellKnown and IsSpellKnown(spellID) or false
 end
 
+-- GetTime() counts from PC boot. A cooldown started before the boot has a negative start, and the client hands it
+-- back wrapped through an unsigned 32-bit millisecond counter: about 49.7 days in the future.
+local WRAP = 2 ^ 32 / 1000
+
 -- Seconds of cooldown left (0 when ready), or nil when the character has no such spell or item.
 local function Remaining(kind, n)
     local start, duration
@@ -50,10 +54,24 @@ local function Remaining(kind, n)
     end
     if not (TM.Usable(start) and TM.Usable(duration)) then return false end -- unreadable right now
     if start <= 0 or duration <= 0 then return 0 end
-    return math.max(start + duration - GetTime(), 0), duration
+    local now = GetTime()
+    if start > now then start = start - WRAP end
+    return math.max(start + duration - now, 0), duration
+end
+
+-- Saves written before the wrap fix hold expiries ~49.7 days out; no tracked cooldown runs anywhere near 40 days.
+function M:HealWrapped()
+    local now = time()
+    for _, t in pairs(TM.db.toons) do
+        local d = t.data and t.data[self.key]
+        for _, v in pairs(d and d.cd or {}) do
+            if v.expires and v.expires - now > 40 * 86400 then v.expires = math.floor(v.expires - WRAP) end
+        end
+    end
 end
 
 function M:OnEnable()
+    self:HealWrapped()
     for _, ev in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED" }) do
         self:On(ev, function() self:CollectSoon(2) end)
     end
