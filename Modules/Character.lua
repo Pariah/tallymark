@@ -20,6 +20,9 @@ local M = TM:NewModule("character", {
 
 local REST_PER_8H = 0.05 -- rested XP gained per 8 hours in an inn, as a share of a level (a quarter of it outside)
 local REST_CAP = 1.5
+-- Offline rest stops after 7 days; a login starts the clock again. Measured from daily save backups (2026-12-12):
+-- every gap up to 6 days grew at exactly 6% per 8h (5/5 Well Rested), every gap of 9-10 days grew exactly 126%.
+local REST_WINDOW = 7 * 86400
 
 -- Well Rested, a Legacy talent (up to 5 ranks): each rank makes rested XP build 4% faster and raises the
 -- cap by 4% of itself (150% x 1.2 = 180% at 5/5).
@@ -163,25 +166,38 @@ function M:Collect()
     self:Changed()
 end
 
--- Rested XP now, as a share of a level: what was saved plus what accrued since (offline characters keep resting).
-local function RestedShare(d)
+local function RestPerSecond(d) return RestRate(d.wellRested) * (d.resting and 1 or 0.25) / 28800 end
+
+-- Rested XP as a share of a level at time t (default now): what was saved plus what accrued since, for at most
+-- REST_WINDOW (offline characters keep resting for a week).
+local function RestedShare(d, t)
     if not (d.xpMax and d.xpMax > 0) or d.maxLevel then return nil end
     local share = (d.rested or 0) / d.xpMax
     if d.at then
-        local hours8 = (time() - d.at) / 28800
-        share = share + hours8 * RestRate(d.wellRested) * (d.resting and 1 or 0.25)
+        local elapsed = math.min(math.max((t or time()) - d.at, 0), REST_WINDOW)
+        share = share + elapsed * RestPerSecond(d)
     end
     return math.min(share, RestCap(d.wellRested))
 end
 
--- Seconds until rested XP hits the cap at the rate it was last building (inn or outside), 0 when already full.
-local function RestedFullIn(d)
+-- When rest stops building offline and the share it stops at, if that is short of the cap (nil when it fills first).
+-- The character being played has no stop: its save is fresh and the week starts at logout.
+local function RestedStall(d, current)
+    if current or not d.at then return nil end
+    local stopAt = d.at + REST_WINDOW
+    local share = RestedShare(d, stopAt)
+    if share and share < RestCap(d.wellRested) then return stopAt, share end
+end
+
+-- Seconds until rested XP hits the cap at the rate it was last building (inn or outside), 0 when already full,
+-- false when it stops at the 7-day mark before getting there.
+local function RestedFullIn(d, current)
     local share = RestedShare(d)
     if not share then return nil end
     local missing = RestCap(d.wellRested) - share
     if missing <= 0 then return 0 end
-    local perSecond = RestRate(d.wellRested) * (d.resting and 1 or 0.25) / 28800
-    return missing / perSecond
+    if RestedStall(d, current) then return false end
+    return missing / RestPerSecond(d)
 end
 
 -- Played seconds (total, this level). The character being played keeps counting from the last answer.
@@ -224,7 +240,7 @@ local ROWS = {
     },
     {
         key = "rested", label = "Rested",
-        cell = function(_, d)
+        cell = function(_, d, current)
             local share = d and RestedShare(d)
             if not share then return nil end
             local cap = RestCap(d.wellRested)
@@ -239,14 +255,29 @@ local ROWS = {
                         math.floor(d.wellRested * WELL_RESTED_STEP * 100 + 0.5)), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
                 end
                 tt:AddLine(d.resting and "Logged out resting." or "Logged out outside an inn (rests at a quarter rate).", 0.7, 0.7, 0.7, true)
+                local stopAt, stopShare = RestedStall(d, current)
+                if stopAt then
+                    tt:AddLine(("%s at %d%%: rest only builds for 7 days offline. Log in to start it again."):format(
+                        stopAt <= time() and "Stopped" or "Stops " .. date("%A %d %B", stopAt),
+                        math.floor(stopShare * 100 + 0.5)), 1, 0.78, 0.25, true)
+                end
             end
         end,
     },
     {
         key = "restedFull", label = "Rested full in",
-        cell = function(_, d)
-            local sec = d and RestedFullIn(d)
-            if not sec then return nil end
+        cell = function(_, d, current)
+            local sec = d and RestedFullIn(d, current)
+            if sec == nil then return nil end
+            if sec == false then
+                -- Can't fill during this logout: ask for a login.
+                local stopAt, stopShare = RestedStall(d)
+                return TM.Paint("log in", TM.C.warn), function(tt)
+                    tt:AddDoubleLine(stopAt > time() and "Rest stops" or "Rest stopped", date("%A %d %B, %H:%M", stopAt), 1, 1, 1, 1, 1, 1)
+                    tt:AddLine(("Offline rest only builds for 7 days, so this one stalls at %d%%. A login starts the clock again.")
+                        :format(math.floor(stopShare * 100 + 0.5)), 0.7, 0.7, 0.7, true)
+                end
+            end
             if sec <= 0 then return TM.Paint("-", TM.C.dim) end
             return TM.Duration(sec), function(tt)
                 tt:AddDoubleLine("Rested full", date("%A %d %B, %H:%M", time() + sec), 1, 1, 1, 1, 1, 1)
@@ -348,7 +379,7 @@ function M:BuildOptions(W, parent, y, O)
     local R = O.Rows(self.db.rows)
     y = O.Header(W, parent, y, "ROWS")
     y = O.Pair(W, parent, y, R.Toggle("level", "Level"), R.Toggle("gold", "Gold"))
-    y = O.Pair(W, parent, y, R.Toggle("rested", "Rested XP", { tooltip = "Keeps counting while a character is offline: full rate if they logged out in an inn, a quarter outside." }),
+    y = O.Pair(W, parent, y, R.Toggle("rested", "Rested XP", { tooltip = "Keeps counting while a character is offline, for up to 7 days: full rate if they logged out in an inn, a quarter outside." }),
         R.Toggle("restedFull", "Time to full rested", { tooltip = "How long until rested XP reaches its cap, at the rate it is building now." }))
     y = O.Pair(W, parent, y, R.Toggle("ilvl", "Item level"),
         R.Toggle("zone", "Location", { tooltip = "Where the character logged out." }))
