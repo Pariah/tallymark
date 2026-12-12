@@ -190,13 +190,14 @@ local function RestedStall(d, current)
 end
 
 -- Seconds until rested XP hits the cap at the rate it was last building (inn or outside), 0 when already full,
--- false when it stops at the 7-day mark before getting there.
+-- false once it has stopped at the 7-day mark short of the cap (a stop still ahead doesn't count yet).
 local function RestedFullIn(d, current)
     local share = RestedShare(d)
     if not share then return nil end
     local missing = RestCap(d.wellRested) - share
     if missing <= 0 then return 0 end
-    if RestedStall(d, current) then return false end
+    local stopAt = RestedStall(d, current)
+    if stopAt and stopAt <= time() then return false end
     return missing / RestPerSecond(d)
 end
 
@@ -270,11 +271,11 @@ local ROWS = {
             local sec = d and RestedFullIn(d, current)
             if sec == nil then return nil end
             if sec == false then
-                -- Can't fill during this logout: ask for a login.
+                -- Offline for 7 days and stalled short of the cap: ask for a login.
                 local stopAt, stopShare = RestedStall(d)
                 return TM.Paint("log in", TM.C.warn), function(tt)
-                    tt:AddDoubleLine(stopAt > time() and "Rest stops" or "Rest stopped", date("%A %d %B, %H:%M", stopAt), 1, 1, 1, 1, 1, 1)
-                    tt:AddLine(("Offline rest only builds for 7 days, so this one stalls at %d%%. A login starts the clock again.")
+                    tt:AddDoubleLine("Rest stopped", date("%A %d %B, %H:%M", stopAt), 1, 1, 1, 1, 1, 1)
+                    tt:AddLine(("Offline rest only builds for 7 days, so this one stalled at %d%%. A login starts the clock again.")
                         :format(math.floor(stopShare * 100 + 0.5)), 0.7, 0.7, 0.7, true)
                 end
             end
@@ -282,6 +283,11 @@ local ROWS = {
             return TM.Duration(sec), function(tt)
                 tt:AddDoubleLine("Rested full", date("%A %d %B, %H:%M", time() + sec), 1, 1, 1, 1, 1, 1)
                 tt:AddLine(d.resting and "At the inn rate." or "Outside an inn: a quarter rate. An inn is four times faster.", 0.7, 0.7, 0.7, true)
+                local stopAt, stopShare = RestedStall(d, current)
+                if stopAt then
+                    tt:AddLine(("Offline rest stops %s at %d%%: log in before then to keep it building.")
+                        :format(date("%A %d %B", stopAt), math.floor(stopShare * 100 + 0.5)), 1, 0.78, 0.25, true)
+                end
             end
         end,
     },
