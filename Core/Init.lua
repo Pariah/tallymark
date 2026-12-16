@@ -30,7 +30,7 @@ TM.defaults = {
         accent = "amber", font = "manrope",
         scale = 1, alpha = 0.94, fontSize = 12, rowHeight = 20, colWidth = 92, labelWidth = 0, maxHeight = 640,
         locked = false, escapeCloses = true, hideEmptyRows = true, showFooter = true, showLevel = true,
-        classColors = true, compactNumbers = true, stripes = true, highlightCurrent = true,
+        classColors = true, compactNumbers = true, stripes = true, highlightCurrent = true, shadow = true,
     },
     characters = { sort = "custom", currentFirst = true, minLevel = 1, maxColumns = 10, thisRealmOnly = false },
     launcher = { minimap = true, angle = 205, hoverPeek = true },

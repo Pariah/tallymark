@@ -37,6 +37,7 @@ local function RestorePosition()
     else
         frame:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
     end
+    T.SnapToPixels(frame)
 end
 
 function Board:ResetPosition()
@@ -223,10 +224,12 @@ local function Build()
     end)
     frame:SetScript("OnDragStop", function(self)
         self:StopMovingOrSizing()
+        T.SnapToPixels(self)
         if not Board.peeking then SavePosition() end
     end)
     frame:Hide()
 
+    frame.shadow = T.Shadow(frame)
     frame.bg = T.Fill(frame, T.BG[1], T.BG[2], T.BG[3], 0.94, "BACKGROUND", -8)
     frame.bg:SetAllPoints()
     T.Border(frame, 1, 1, 1, 0.08)
@@ -317,6 +320,7 @@ local function Build()
         UpdateTimers()
     end)
     frame:SetScript("OnShow", function()
+        T.Repixel(frame)
         UpdateTimers()
         UpdateTitle()
         if Board.dirty or not layoutCache then Board:Refresh() end
@@ -346,6 +350,9 @@ function Board:ApplySettings()
     if not frame then return end
     local s = S()
     frame:SetScale(s.scale)
+    -- one-pixel lines and text shadows were sized for the old scale; the layout pass below snaps the window
+    T.Repixel(frame)
+    frame.shadow:SetShown(s.shadow)
     frame.bg:SetAlpha(s.alpha)
     if TM.Launcher then TM.Launcher:Paint() end
     local found
@@ -630,6 +637,7 @@ function Board:Refresh()
     content:SetSize(width, math.max(y, 1))
     scroll:SetHeight(math.max(visible, 1))
     frame:SetSize(width, HEADER_H + colH + visible + 4 + footH)
+    T.SnapToPixels(frame)
     scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), math.max(y - visible, 0)))
     if Board.UpdateThumb then C_Timer.After(0, Board.UpdateThumb) end
 end
@@ -693,6 +701,11 @@ function Board:Peek(anchor)
         tick = 0
     end)
 end
+
+-- A new UI scale moves the window's edges off whole pixels.
+T.OnRescale(function()
+    if frame then T.SnapToPixels(frame) end
+end)
 
 TM.OnLogin = function()
     if TM.Launcher then TM.Launcher:Init() end

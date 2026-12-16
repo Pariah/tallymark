@@ -41,13 +41,13 @@ local function Line(parent, color, edge, layer)
     local t = parent:CreateTexture(nil, layer or "BORDER")
     t:SetColorTexture(T.RGBA(color))
     if edge == "TOP" or edge == "BOTTOM" then
-        t:SetHeight(T.Px(parent))
         t:SetPoint(edge .. "LEFT")
         t:SetPoint(edge .. "RIGHT")
+        T.Hairline(t)
     else
-        t:SetWidth(T.Px(parent))
         t:SetPoint("TOP" .. edge)
         t:SetPoint("BOTTOM" .. edge)
+        T.Hairline(t, true)
     end
     return t
 end
@@ -147,7 +147,7 @@ local function BuildSidebar(px)
 
     local rule = side:CreateTexture(nil, "BORDER")
     rule:SetColorTexture(T.RGBA(C.line))
-    rule:SetHeight(px)
+    T.Hairline(rule)
     rule:SetPoint("TOPLEFT", 0, -(HEAD_H - px))
     rule:SetPoint("TOPRIGHT", 0, -(HEAD_H - px))
 
@@ -184,7 +184,7 @@ local function BuildHeader(side, px)
         local l = hf:CreateTexture(nil, "BORDER")
         l:SetColorTexture(1, 1, 1, 1)
         l:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.035))
-        l:SetHeight(px)
+        T.Hairline(l)
         l:SetPoint("TOPLEFT", hf, "TOPLEFT", lineStart, -(i * 22 - 1))
         l:SetPoint("TOPRIGHT", hf, "TOPRIGHT", 0, -(i * 22 - 1))
     end
@@ -192,7 +192,7 @@ local function BuildHeader(side, px)
     chrome.margin = {}
     for i, x in ipairs({ 14, 16 }) do
         local l = hf:CreateTexture(nil, "BORDER", nil, 1)
-        l:SetWidth(px)
+        T.Hairline(l, true)
         l:SetPoint("TOPLEFT", x, 0)
         l:SetPoint("BOTTOMLEFT", x, 0)
         chrome.margin[i] = l
@@ -271,8 +271,10 @@ local function UpdateThumb()
     thumb:Show()
 end
 
-local function Build()
+-- The window is built for one pixel size (its scale applied first, so every hairline and inset is a whole pixel).
+local function Build(scale)
     frame = CreateFrame("Frame", "TallymarkOptions", UIParent)
+    frame:SetScale(scale)
     frame:SetSize(W, H)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
@@ -282,13 +284,20 @@ local function Build()
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+    frame:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        T.SnapToPixels(self)
+    end)
     frame:SetScript("OnHide", function() O.CloseMenu() end)
-    tinsert(UISpecialFrames, "TallymarkOptions")
+    local listed
+    for _, name in ipairs(UISpecialFrames) do listed = listed or name == "TallymarkOptions" end
+    if not listed then tinsert(UISpecialFrames, "TallymarkOptions") end
     frame:Hide()
 
     -- Opaque body with a hairline edge; the sidebar, header and footer round only their outer corners.
     local px = T.Px(frame)
+    frame.builtPx = px
+    frame.shadow = T.Shadow(frame, true)
     T.Box(frame, RADIUS, C.window, C.border, "BACKGROUND", -8)
 
     local side = BuildSidebar(px)
@@ -355,14 +364,29 @@ function Win:Rebuild()
     if frame and frame:IsShown() then BuildPage(true) end
 end
 
+function Win:ApplyShadow()
+    if frame then frame.shadow:SetShown(TM.db.settings.board.shadow) end
+end
+
 function Win:Open(key)
-    if not frame then Build() end
     -- Big UI scales on small screens: shrink the whole window to fit rather than run off the edges.
     local fit = math.min(1, UIParent:GetHeight() * 0.95 / H, UIParent:GetWidth() * 0.95 / W)
-    if fit > 0 then frame:SetScale(fit) end
+    if fit <= 0 then fit = 1 end
+    -- Built for another pixel size (the UI scale or resolution changed since): build it again.
+    if frame and (math.abs(frame:GetScale() - fit) > 1e-4 or math.abs(T.Px(frame) - frame.builtPx) > 1e-6) then
+        frame:Hide()
+        frame, content = nil, nil
+    end
+    if not frame then Build(fit) end
+    self:ApplyShadow()
     frame:Show()
+    T.SnapToPixels(frame)
     self:Select(key or self.lastKey)
 end
+
+T.OnRescale(function()
+    if frame and frame:IsShown() then Win:Open(current and current.key) end
+end)
 
 function Win:Toggle()
     if frame and frame:IsShown() then frame:Hide() else self:Open() end

@@ -7,7 +7,10 @@ local O = TM.Options
 local T = TM.Theme
 local Win = TM.optionsWindow
 
-local function Apply() TM.board:ApplySettings() end
+local function Apply()
+    TM.board:ApplySettings()
+    Win:ApplyShadow()
+end
 
 -- Puts a settings table back to its defaults in place (built pages hold the table).
 local function ResetTable(tbl, defaults)
@@ -31,6 +34,7 @@ Win:AddPage({
             }),
             R.Dropdown("font", "Font", T.FONT_VALUES, T.FONT_ORDER, { refreshPage = true }))
         y = O.Pair(nil, parent, y, R.Slider("scale", "Scale", 0.6, 1.6, 0.05), R.Slider("alpha", "Background opacity", 0.3, 1, 0.02))
+        y = O.Pair(nil, parent, y, R.Toggle("shadow", "Window shadows", { tooltip = "A soft shadow under the board and this window." }))
 
         y = O.Header(nil, parent, y, "WINDOW")
         y = O.Pair(nil, parent, y, R.Toggle("locked", "Lock position"), R.Toggle("escapeCloses", "Close with Escape"))

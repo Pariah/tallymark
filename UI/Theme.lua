@@ -57,12 +57,162 @@ function T.Text(parent, face, size, color, layer)
     return fs
 end
 
--- One physical pixel, in the frame's units.
+-- One physical pixel, in the frame's units. Exactly one: PixelUtil.GetNearestPixelSize(1, ...) would round a whole UI
+-- unit to pixels instead, which is two pixels once a unit covers more than 1.5 of them (a big board scale).
 function T.Px(frame)
-    if PixelUtil and PixelUtil.GetNearestPixelSize then
-        return PixelUtil.GetNearestPixelSize(1, frame:GetEffectiveScale(), 1)
+    local factor = PixelUtil and PixelUtil.GetPixelToUIUnitFactor and PixelUtil.GetPixelToUIUnitFactor()
+    if type(factor) ~= "number" or factor <= 0 or factor == math.huge then
+        local _, h = GetPhysicalScreenSize()
+        factor = type(h) == "number" and h > 0 and 768 / h or nil
     end
-    return 1
+    local scale = frame:GetEffectiveScale()
+    if not factor or type(scale) ~= "number" or scale <= 0 then return 1 end
+    return factor / scale
+end
+
+--------------------------------------------------------------------------------
+-- Pixel-true parts. A one-pixel size worked out at one scale is a blurry fraction of a pixel at another, so hairlines
+-- and text shadows are remembered per window and sized again by T.Repixel(window) whenever its scale changes (the
+-- board's Scale slider, the game's UI scale, a new resolution).
+--------------------------------------------------------------------------------
+local pixelParts = {} -- window -> { [region] = "H" | "V" | "shadow" }
+
+local function WindowOf(region)
+    local r = region
+    while true do
+        local p = r:GetParent()
+        if not p or p == UIParent then return r end
+        r = p
+    end
+end
+
+local function Track(region, kind)
+    local w = WindowOf(region)
+    local set = pixelParts[w]
+    if not set then
+        set = setmetatable({}, { __mode = "k" })
+        pixelParts[w] = set
+    end
+    set[region] = kind
+end
+
+local function Size(region, kind)
+    local px = T.Px(region)
+    if kind == "H" then
+        region:SetHeight(px)
+    elseif kind == "V" then
+        region:SetWidth(px)
+    else
+        region:SetShadowOffset(px, -px)
+    end
+end
+
+-- tex becomes a one-pixel line: as tall as one pixel, or as wide with vertical. Its edges are rounded to whole pixels
+-- by the engine and pixel-grid snapping is off, which is what keeps a solid 1px line from vanishing or doubling.
+function T.Hairline(tex, vertical)
+    if tex.SetRoundLayoutToNearestPixel then tex:SetRoundLayoutToNearestPixel(true) end
+    if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(false) end
+    if tex.SetTexelSnappingBias then tex:SetTexelSnappingBias(0) end
+    local kind = vertical and "V" or "H"
+    Track(tex, kind)
+    Size(tex, kind)
+    return tex
+end
+
+-- Sizes every hairline and text shadow of one window (or of all windows) again for its current scale.
+function T.Repixel(window)
+    for w, set in pairs(pixelParts) do
+        if not window or w == window then
+            for region, kind in pairs(set) do Size(region, kind) end
+        end
+    end
+end
+
+-- Puts a window on whole pixels: its size rounded, then nudged so its top-left corner sits on a pixel. Keeps whatever
+-- anchor it has, so a board saved by its centre still grows from its centre.
+function T.SnapToPixels(frame)
+    if frame:GetNumPoints() ~= 1 then return end
+    local px = T.Px(frame)
+    local function Grid(v) return math.floor(v / px + 0.5) * px end
+    local w, h = frame:GetSize()
+    if w and h and w > 0 and h > 0 then
+        local gw, gh = Grid(w), Grid(h)
+        if math.abs(gw - w) + math.abs(gh - h) > 1e-4 then frame:SetSize(gw, gh) end
+    end
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if not left or not top then return end
+    local dx, dy = Grid(left) - left, Grid(top) - top
+    if math.abs(dx) + math.abs(dy) < 1e-4 then return end
+    local p, rel, rp, x, y = frame:GetPoint(1)
+    frame:SetPoint(p, rel, rp, x + dx, y + dy)
+end
+
+-- Run after the game's UI scale or resolution changes, before every window is repixelled.
+local rescaleHooks = {}
+function T.OnRescale(fn) rescaleHooks[#rescaleHooks + 1] = fn end
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("UI_SCALE_CHANGED")
+    ev:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    local pending
+    ev:SetScript("OnEvent", function()
+        if pending then return end
+        pending = true
+        -- next frame, once UIParent has its new size
+        C_Timer.After(0, function()
+            pending = false
+            for _, fn in ipairs(rescaleHooks) do fn() end
+            T.Repixel()
+        end)
+    end)
+end
+
+--------------------------------------------------------------------------------
+-- Drop shadow: a soft shadow baked into a texture (_dev/shadow.py), drawn as eight slices around the window with no
+-- middle, so it never darkens a see-through window. The numbers match the bake: a 128px image, the window's edge 32px
+-- in, corner slices 60px, drawn at half a UI unit per image pixel.
+--------------------------------------------------------------------------------
+local SHADOW_OUT, SHADOW_CORNER, SHADOW_CUT = 16, 30, 60 / 128
+
+local Shadow = {}
+Shadow.__index = Shadow
+function Shadow:SetShown(on) for _, t in ipairs(self) do t:SetShown(on) end end
+
+-- round: the options window's rounded corners; otherwise square, like the board.
+function T.Shadow(frame, round)
+    local file = MEDIA .. "Textures\\" .. (round and "ShadowRound128" or "Shadow128")
+    local a, b = SHADOW_CUT, 1 - SHADOW_CUT
+    local s = setmetatable({}, Shadow)
+    local function Piece(l, r, t, btm)
+        local tex = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+        tex:SetTexture(file, nil, nil, "LINEAR")
+        tex:SetTexCoord(l, r, t, btm)
+        s[#s + 1] = tex
+        return tex
+    end
+    local o, c = SHADOW_OUT, SHADOW_CORNER
+    local tl = Piece(0, a, 0, a)
+    tl:SetSize(c, c)
+    tl:SetPoint("TOPLEFT", frame, "TOPLEFT", -o, o)
+    local tr = Piece(b, 1, 0, a)
+    tr:SetSize(c, c)
+    tr:SetPoint("TOPRIGHT", frame, "TOPRIGHT", o, o)
+    local bl = Piece(0, a, b, 1)
+    bl:SetSize(c, c)
+    bl:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", -o, -o)
+    local br = Piece(b, 1, b, 1)
+    br:SetSize(c, c)
+    br:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+    local function Edge(l, r, t, btm, from, to)
+        local tex = Piece(l, r, t, btm)
+        tex:SetPoint("TOPLEFT", from[1], from[2])
+        tex:SetPoint("BOTTOMRIGHT", to[1], to[2])
+    end
+    Edge(a, b, 0, a, { tl, "TOPRIGHT" }, { tr, "BOTTOMLEFT" }) -- top
+    Edge(a, b, b, 1, { bl, "TOPRIGHT" }, { br, "BOTTOMLEFT" }) -- bottom
+    Edge(0, a, a, b, { tl, "BOTTOMLEFT" }, { bl, "TOPRIGHT" }) -- left
+    Edge(b, 1, a, b, { tr, "BOTTOMLEFT" }, { br, "TOPRIGHT" }) -- right
+    return s
 end
 
 -- A white Tabler icon from Media/Icons, tinted.
@@ -192,8 +342,10 @@ function T.Font(parent, size, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
     T.SetFont(fs, size)
     fs:SetTextColor(1, 1, 1, 0.92)
-    fs:SetShadowColor(0, 0, 0, 0.6)
-    fs:SetShadowOffset(1, -1)
+    -- a soft shadow exactly one screen pixel down-right, kept there through scale changes
+    fs:SetShadowColor(0, 0, 0, 0.5)
+    Track(fs, "shadow")
+    Size(fs, "shadow")
     fs:SetWordWrap(false)
     return fs
 end
@@ -204,16 +356,6 @@ function T.Fill(frame, r, g, b, a, layer, sub)
     return tex
 end
 
-local function OnePixel(tex, horizontal)
-    if PixelUtil and PixelUtil.SetHeight then
-        if horizontal then PixelUtil.SetHeight(tex, 1, 1) else PixelUtil.SetWidth(tex, 1, 1) end
-    elseif horizontal then
-        tex:SetHeight(1)
-    else
-        tex:SetWidth(1)
-    end
-end
-
 -- A 1-pixel rule along one edge of frame.
 function T.Line(frame, edge, r, g, b, a, layer)
     local tex = frame:CreateTexture(nil, layer or "BORDER")
@@ -221,11 +363,11 @@ function T.Line(frame, edge, r, g, b, a, layer)
     if edge == "TOP" or edge == "BOTTOM" then
         tex:SetPoint(edge .. "LEFT")
         tex:SetPoint(edge .. "RIGHT")
-        OnePixel(tex, true)
+        T.Hairline(tex)
     else
         tex:SetPoint("TOP" .. edge)
         tex:SetPoint("BOTTOM" .. edge)
-        OnePixel(tex, false)
+        T.Hairline(tex, true)
     end
     return tex
 end
