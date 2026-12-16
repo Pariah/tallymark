@@ -148,8 +148,9 @@ local function BuildSidebar(px)
     local rule = side:CreateTexture(nil, "BORDER")
     rule:SetColorTexture(T.RGBA(C.line))
     T.Hairline(rule)
-    rule:SetPoint("TOPLEFT", 0, -(HEAD_H - px))
-    rule:SetPoint("TOPRIGHT", 0, -(HEAD_H - px))
+    -- the header's bottom rule is its last pixel row (HEAD_H - px below the window top); side starts px down
+    rule:SetPoint("TOPLEFT", 0, -(HEAD_H - 2 * px))
+    rule:SetPoint("TOPRIGHT", 0, -(HEAD_H - 2 * px))
 
     BuildNav(side)
 
