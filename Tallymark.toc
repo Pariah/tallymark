@@ -1,5 +1,6 @@
 ## Interface: 16001
-## Title: |cffeda347Tally|rmark
+## Title: |cff7ba7e6Xlibris|r Tallymark
+## Group: Xlibris
 ## Notes: Lockouts, quests, currencies, items, reputations and cooldowns for every character, on one board.
 ## Author: Xpariah
 ## Version: 1.0.0
