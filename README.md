@@ -4,7 +4,7 @@ Lockouts, quests, currencies, items, reputations and cooldowns for every charact
 
 ## Install
 
-Needs **Xlibris** (the look and window it shares with its sibling addons). Copy the `Xlibris` and `Tallymark` folders into
+Needs [**Xlibris**](https://github.com/Pariah/xlibris) (the look and window it shares with its sibling addons). Copy the `Xlibris` and `Tallymark` folders into
 `World of Warcraft/_forever_/Interface/AddOns/`, then restart the game. Type `/tally` in game.
 
 ## License
