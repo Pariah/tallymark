@@ -5,7 +5,12 @@
 ## Version: 1.0.0
 ## Category: Dungeons & Raids
 ## IconTexture: Interface\Icons\INV_Misc_PocketWatch_01
+## Dependencies: Xlibris
 ## SavedVariables: TallymarkDB
+## X-Xlibris: module
+## X-Xlibris-Accent: EDA347
+## X-Xlibris-Logo: Tally
+## X-Xlibris-Slash: /tally
 
 # Core: namespace, module registry, saved data, reset clock
 Core\Init.lua

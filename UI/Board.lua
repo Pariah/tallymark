@@ -229,7 +229,7 @@ local function Build()
     end)
     frame:Hide()
 
-    frame.shadow = T.Shadow(frame)
+    frame.shadow = T.Shadow(frame, true)
     frame.bg = T.Fill(frame, T.BG[1], T.BG[2], T.BG[3], 0.94, "BACKGROUND", -8)
     frame.bg:SetAllPoints()
     T.Border(frame, 1, 1, 1, 0.08)

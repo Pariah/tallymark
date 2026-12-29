@@ -5,7 +5,7 @@
 --   Footer   Reset page, a hint, Close
 -- Pages register with Win:AddPage{ key, title, group, icon, subtitle, resetNote, isOff(), build(parent, y) -> y, reset() };
 -- Options/Pages.lua adds them all. A page is built fresh each time it opens, so it always shows current data.
-local _, TM = ...
+local ADDON, TM = ...
 local T = TM.Theme
 local C = T.C
 local O = TM.Options
@@ -298,7 +298,7 @@ local function Build(scale)
     -- Opaque body with a hairline edge; the sidebar, header and footer round only their outer corners.
     local px = T.Px(frame)
     frame.builtPx = px
-    frame.shadow = T.Shadow(frame, true)
+    frame.shadow = T.Shadow(frame)
     T.Box(frame, RADIUS, C.window, C.border, "BACKGROUND", -8)
 
     local side = BuildSidebar(px)
@@ -324,6 +324,8 @@ local function Build(scale)
     thumb:SetColorTexture(1, 1, 1, 0.20)
     thumb:SetWidth(3)
     thumb:Hide()
+
+    Xlibris.Attach(ADDON, frame, T)
 end
 
 --------------------------------------------------------------------------------
@@ -371,11 +373,11 @@ end
 
 function Win:Open(key)
     -- Big UI scales on small screens: shrink the whole window to fit rather than run off the edges.
-    local fit = math.min(1, UIParent:GetHeight() * 0.95 / H, UIParent:GetWidth() * 0.95 / W)
-    if fit <= 0 then fit = 1 end
+    local fit = Xlibris.FitScale(W, H)
     -- Built for another pixel size (the UI scale or resolution changed since): build it again.
-    if frame and (math.abs(frame:GetScale() - fit) > 1e-4 or math.abs(T.Px(frame) - frame.builtPx) > 1e-6) then
+    if frame and Xlibris.Stale(frame, fit, T) then
         frame:Hide()
+        T.Forget(frame)
         frame, content = nil, nil
     end
     if not frame then Build(fit) end
@@ -392,3 +394,5 @@ end)
 function Win:Toggle()
     if frame and frame:IsShown() then frame:Hide() else self:Open() end
 end
+
+Xlibris.Register(ADDON, { open = function() Win:Open() end, accent = function() return TM.Accent() end })
